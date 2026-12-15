@@ -9,6 +9,76 @@ const STATUS = {
   REQUIRED: 'مطلوب إستيفاء',
 };
 
+const REQUEST_COUNT_LABELS = [
+  [STATUS.APPROVED, 'وردت الموافقة', 'approved'],
+  [STATUS.NOT_APPROVED, 'لم ترد الموافقة', 'not-approved'],
+  [STATUS.REVIEW, 'جارٍ المراجعة', 'review'],
+  [STATUS.REQUIRED, 'مطلوب استيفاء', 'required'],
+];
+
+function RequestCounts({ refreshVersion }) {
+  const [counts, setCounts] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setCounts(null);
+    setFailed(false);
+
+    async function loadCounts() {
+      try {
+        const { data, error } = await supabase.rpc('visa_admin_status_counts');
+        if (error || !Array.isArray(data)) {
+          throw new Error('تعذر تحميل إحصاءات الطلبات.');
+        }
+        if (active) setCounts(new Map(data.map(({ status, count }) => [status, count])));
+      } catch {
+        if (active) setFailed(true);
+      }
+    }
+
+    loadCounts();
+    return () => {
+      active = false;
+    };
+  }, [refreshVersion]);
+
+  if (failed) {
+    return <p className="error" role="status">تعذر تحميل إحصاءات الطلبات.</p>;
+  }
+  if (!counts) {
+    return <p role="status">جارٍ تحميل إحصاءات الطلبات…</p>;
+  }
+
+  const total = Array.from(counts.values()).reduce((sum, count) => sum + count, 0);
+  const known = REQUEST_COUNT_LABELS.reduce(
+    (sum, [status]) => sum + (counts.get(status) ?? 0),
+    0
+  );
+  const summaries = [
+    ['إجمالي الطلبات', total, 'total'],
+    ...REQUEST_COUNT_LABELS.map(([status, label, color]) => [
+      label,
+      counts.get(status) ?? 0,
+      color,
+    ]),
+  ];
+  if (total > known) {
+    summaries.push(['حالات أخرى', total - known, 'other']);
+  }
+
+  return (
+    <dl className="request-counts" aria-label="إحصاءات الطلبات" aria-live="polite">
+      {summaries.map(([label, count, color]) => (
+        <div key={color} data-color={color}>
+          <dt>{label}</dt>
+          <dd>{count.toLocaleString('ar-EG')}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 const emptyDate = () => ({
   day: '',
   month: '',
@@ -320,6 +390,7 @@ export default function App() {
   const [mode, setMode] = useState('register');
   const [codes, setCodes] = useState(['']);
   const [records, setRecords] = useState([]);
+  const [countsVersion, setCountsVersion] = useState(0);
 
   const [status, setStatus] = useState('');
   const [notes, setNotes] = useState('');
@@ -665,6 +736,7 @@ export default function App() {
 
       setCodes(['']);
       clearFields();
+      setCountsVersion((version) => version + 1);
 
       setMessage(
         registering
@@ -713,6 +785,56 @@ export default function App() {
           color: #0a5dab;
           text-align: center;
           margin: 0 0 24px;
+        }
+
+        .visa-admin .request-counts {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+          gap: 8px;
+          margin: 0 0 22px;
+          text-align: center;
+        }
+
+        .visa-admin .request-counts > div {
+          padding: 8px 4px;
+          border-radius: 9px;
+          background: #f2f4f7;
+        }
+
+        .visa-admin .request-counts [data-color="total"] {
+          color: #184978;
+          background: #e9f1f9;
+        }
+
+        .visa-admin .request-counts [data-color="approved"] {
+          color: #176040;
+          background: #e6f5ed;
+        }
+
+        .visa-admin .request-counts [data-color="not-approved"] {
+          color: #972332;
+          background: #fdecef;
+        }
+
+        .visa-admin .request-counts [data-color="review"] {
+          color: #774800;
+          background: #fff2d9;
+        }
+
+        .visa-admin .request-counts [data-color="required"] {
+          color: #593a8e;
+          background: #f3edfc;
+        }
+
+        .visa-admin .request-counts dt {
+          font-size: 14px;
+        }
+
+        .visa-admin .request-counts dd {
+          margin: 0;
+          font-size: 24px;
+          font-weight: bold;
+          line-height: 1.3;
         }
 
         .visa-admin label {
@@ -947,6 +1069,8 @@ export default function App() {
           </>
         ) : (
           <>
+            <RequestCounts key={userId} refreshVersion={countsVersion} />
+
             <label htmlFor="operation">
               نوع العملية
             </label>
