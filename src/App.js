@@ -19,6 +19,34 @@ const REQUEST_COUNT_LABELS = [
 function RequestCounts({ refreshVersion }) {
   const [counts, setCounts] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [showRequired, setShowRequired] = useState(false);
+  const [requiredCodes, setRequiredCodes] = useState(null);
+  const [requiredFailed, setRequiredFailed] = useState(false);
+
+  useEffect(() => {
+    if (!showRequired) return undefined;
+    let active = true;
+    setRequiredCodes(null);
+    setRequiredFailed(false);
+
+    async function loadRequiredCodes() {
+      try {
+        const { data, error } = await supabase.rpc('visa_admin_required_codes');
+        if (error || !Array.isArray(data) ||
+            !data.every((code) => typeof code === 'string' && /^[0-9]{4}$/.test(code))) {
+          throw new Error('تعذر تحميل أرقام الطلبات.');
+        }
+        if (active) setRequiredCodes(data);
+      } catch {
+        if (active) setRequiredFailed(true);
+      }
+    }
+
+    loadRequiredCodes();
+    return () => {
+      active = false;
+    };
+  }, [showRequired, refreshVersion]);
 
   useEffect(() => {
     let active = true;
@@ -68,14 +96,51 @@ function RequestCounts({ refreshVersion }) {
   }
 
   return (
-    <dl className="request-counts" aria-label="إحصاءات الطلبات" aria-live="polite">
-      {summaries.map(([label, count, color]) => (
-        <div key={color} data-color={color}>
-          <dt>{label}</dt>
-          <dd>{count.toLocaleString('ar-EG')}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="request-counts" aria-label="إحصاءات الطلبات" aria-live="polite">
+        {summaries.map(([label, count, color]) => (
+          <div key={color} data-color={color}>
+            <dt>{label}</dt>
+            <dd>
+              {color === 'required' ? (
+                <button
+                  type="button"
+                  className="required-count-button"
+                  aria-expanded={showRequired}
+                  aria-controls={showRequired ? 'required-codes' : undefined}
+                  aria-label={`مطلوب استيفاء: ${count}. ${showRequired ? 'إخفاء الأرقام' : 'عرض الأرقام'}`}
+                  onClick={() => {
+                    setRequiredCodes(null);
+                    setRequiredFailed(false);
+                    setShowRequired((current) => !current);
+                  }}
+                >
+                  {count.toLocaleString('ar-EG')}
+                  <span>{showRequired ? 'إخفاء الأرقام' : 'عرض الأرقام'}</span>
+                </button>
+              ) : count.toLocaleString('ar-EG')}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      {showRequired && (
+        <section id="required-codes" className="required-codes" aria-label="أرقام الطلبات المطلوب استيفاؤها">
+          <h2>أرقام الطلبات المطلوب استيفاؤها</h2>
+          {requiredFailed ? (
+            <p className="error" role="status">تعذر تحميل الأرقام. أغلق القائمة وافتحها مجددًا.</p>
+          ) : requiredCodes === null ? (
+            <p role="status">جارٍ تحميل الأرقام…</p>
+          ) : requiredCodes.length === 0 ? (
+            <p role="status">لا توجد طلبات بأرقام من أربع خانات مطلوب استيفاؤها.</p>
+          ) : (
+            <ul dir="ltr">
+              {requiredCodes.map((code) => <li key={code}>{code}</li>)}
+            </ul>
+          )}
+        </section>
+      )}
+    </>
   );
 }
 
@@ -835,6 +900,62 @@ export default function App() {
           font-size: 24px;
           font-weight: bold;
           line-height: 1.3;
+        }
+
+        .visa-admin .request-counts .required-count-button {
+          display: block;
+          width: 100%;
+          padding: 0 2px;
+          color: inherit;
+          background: transparent;
+          font: inherit;
+          text-align: center;
+        }
+
+        .visa-admin .required-count-button span {
+          display: block;
+          font-size: 11px;
+          text-decoration: underline;
+          margin-top: 3px;
+        }
+
+        .visa-admin .required-codes {
+          margin: -10px 0 22px;
+          padding: 12px;
+          background: #f3edfc;
+          color: #593a8e;
+          border-radius: 9px;
+        }
+
+        .visa-admin .required-codes h2 {
+          font-size: 15px;
+          margin: 0 0 8px;
+        }
+
+        .visa-admin .required-codes p {
+          margin: 0;
+          font-size: 14px;
+        }
+
+        .visa-admin .required-codes ul {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+          list-style: none;
+          gap: 6px;
+          margin: 0;
+          padding: 0;
+          max-height: 220px;
+          overflow: auto;
+        }
+
+        .visa-admin .required-codes li {
+          text-align: center;
+          background: white;
+          border-radius: 6px;
+          padding: 4px 6px;
+          font-size: 16px;
+          font-weight: bold;
+          font-variant-numeric: tabular-nums;
         }
 
         .visa-admin label {
